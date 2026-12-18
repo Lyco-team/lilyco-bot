@@ -46,6 +46,22 @@ pub struct BotConfig {
     pub telegram: Option<TgBotConfig>,
     /// QQ / OneBot v11 settings (`[qq]` section).
     pub qq: Option<QqBotConfig>,
+    /// Discord settings (`[discord]` section).
+    pub discord: Option<DiscordBotConfig>,
+}
+
+/// `[discord]` section in `lilyco-bot.toml` (<= 4 fields).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiscordBotConfig {
+    /// Bot token from the Discord Developer Portal.
+    pub token: String,
+    /// Optional allow-list of guild (server) IDs. Empty allows all guilds.
+    #[serde(default)]
+    pub allowed_guilds: Vec<u64>,
+    /// Optional allow-list of user IDs. Empty allows all users.
+    #[serde(default)]
+    pub allowed_users: Vec<u64>,
 }
 
 /// `[qq]` section in `lilyco-bot.toml` (OneBot v11 reverse WebSocket, <= 4 fields).

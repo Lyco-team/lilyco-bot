@@ -16,7 +16,8 @@ tg = ["dep:teloxide", "dep:reqwest"]
 qq = ["dep:onebot_v11"]
 # WeChat iLink Bot via weixin-agent (MIT, pure protocol SDK)
 wx = ["dep:weixin-agent"]
-
+# Discord via serenity (MIT, crates.io top Discord framework)
+discord = ["dep:serenity"]
 [dependencies]
 lilyco-core = "0.3"
 serde = { version = "1", features = ["derive"] }
@@ -31,6 +32,7 @@ teloxide = { version = "0.17", default-features = false, features = ["rustls", "
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "socks"], optional = true }
 onebot_v11 = { version = "0.1", optional = true }
 weixin-agent = { version = "0.3", optional = true }
+serenity = { version = "0.12.5", features = ["rustls_backend", "gateway", "model", "http"], optional = true }
 
 [[example]]
 name = "demo_qq"

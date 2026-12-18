@@ -16,5 +16,8 @@ pub mod qq;
 #[cfg(feature = "wx")]
 pub mod wx;
 
-pub use config::{BotConfig, ConfigError, TgBotConfig, DEFAULT_CONFIG_PATH};
+#[cfg(feature = "discord")]
+pub mod discord;
+
+pub use config::{BotConfig, ConfigError, DiscordBotConfig, QqBotConfig, TgBotConfig, DEFAULT_CONFIG_PATH};
 pub use dispatcher::{BotDispatcher, IncomingMessage, OutgoingReply};

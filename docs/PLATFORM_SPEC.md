@@ -83,7 +83,7 @@ OutgoingReply   { text, is_error, output_file }
 | :--- | :--- | :--- |
 | Telegram | ✅ 合规 | — |
 | QQ | ⚠️ 未完成 | 无 `[qq]` 配置；无监听端；无回复发送；只有 `handle_onebot_text` 文本桥 |
-| Discord | ❌ 缺失 | 无 feature、无源码、无配置 |
+| Discord | ⚠️ 已实现待联通 | `src/discord.rs`（gateway、2000 字符分片、白名单、文件上传），需 Bot token 与 `MESSAGE_CONTENT` intent 实测 |
 | WeChat | ⚠️ 未完成 | 只有 `handle_weixin_text` 文本桥 |
 
 ## 8. 接入前需要用户提供的权限 / 凭证

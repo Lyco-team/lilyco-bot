@@ -18,3 +18,10 @@ progress_throttle_ms = 1500
 # listen_addr = "127.0.0.1:6700"
 # access_token = "REPLACE_WITH_YOUR_ONEBOT_TOKEN"
 # allowed_users = []
+
+# Discord (enable with `cargo run --features discord`).
+# Requires MESSAGE_CONTENT intent in the Developer Portal.
+# [discord]
+# token = "REPLACE_WITH_YOUR_DISCORD_BOT_TOKEN"
+# allowed_guilds = []
+# allowed_users = []
