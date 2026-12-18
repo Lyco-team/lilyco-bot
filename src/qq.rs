@@ -130,11 +130,15 @@ pub async fn run_qq_bot(dispatcher: BotDispatcher, cfg: QqBotConfig) -> Result<(
         .parse()
         .map_err(|e| format!("invalid port in [qq].listen_addr '{}': {e}", cfg.listen_addr))?;
 
+    // `onebot_v11` rejects every connection when `access_token` is `None`
+    // (it compares the incoming `Authorization` header against `None`), so an
+    // empty token is passed as an empty string, which it accepts.
+    let access_token = Some(cfg.access_token.clone().unwrap_or_default());
     let conn = ReverseWsConnect::new(ReverseWsConfig {
         host: host.to_string(),
         port,
         suffix: "/onebot/v11".to_string(),
-        access_token: cfg.access_token.clone(),
+        access_token,
     })
     .await
     .map_err(|e| format!("QQ reverse WS connect failed: {e}"))?;
