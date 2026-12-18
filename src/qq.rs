@@ -178,8 +178,16 @@ pub async fn run_qq_bot(dispatcher: BotDispatcher, cfg: QqBotConfig) -> Result<(
         tokio::spawn(async move {
             let reply = dispatcher.handle(incoming).await;
             let payload = reply_payload(&target, &reply);
-            if let Err(e) = conn.call_api(payload).await {
-                tracing::warn!("failed to send QQ reply: {e}");
+            match conn.call_api(payload).await {
+                // NapCat answers `send_msg` with `data: null` when the QQ kernel
+                // send times out, and `onebot_v11` then fails to parse the empty
+                // response. The message may still be delivered, so this is a
+                // warning, not a hard failure.
+                Err(e) if e.to_string().contains("SendMsgResponse") => {
+                    tracing::warn!("QQ send_msg returned no data (kernel timeout?): {e}");
+                }
+                Err(e) => tracing::warn!("failed to send QQ reply: {e}"),
+                Ok(_) => {}
             }
         });
     }
