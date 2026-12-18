@@ -40,3 +40,6 @@ required-features = ["qq"]
 
 [dev-dependencies]
 tracing-subscriber = "0.3"
+# Fake OneBot client for the QQ end-to-end test (matches onebot_v11's ws stack).
+tokio-tungstenite = "0.23"
+futures-util = "0.3"
