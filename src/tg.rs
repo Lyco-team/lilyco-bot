@@ -47,19 +47,18 @@ pub async fn verify_tg_token(cfg: &TgBotConfig) -> Result<String, String> {
 
 /// Download a photo or document from an incoming Telegram message to a temporary path.
 async fn download_attachment(bot: &Bot, msg: &Message) -> Option<PathBuf> {
-    let (file_id, ext) = if let Some(doc) = msg.document() {
-        let ext = doc
-            .file_name
-            .as_deref()
-            .and_then(|n| n.rsplit_once('.'))
-            .map(|(_, e)| e.to_string())
-            .unwrap_or_else(|| "bin".to_string());
-        (doc.file.id.clone(), ext)
-    } else if let Some(photos) = msg.photo() {
-        let largest = photos.last()?;
-        (largest.file.id.clone(), "jpg".to_string())
-    } else {
-        return None;
+    let (file_id, ext) = match (msg.document(), msg.photo().and_then(|photos| photos.last())) {
+        (Some(doc), _) => {
+            let ext = doc
+                .file_name
+                .as_deref()
+                .and_then(|n| n.rsplit_once('.'))
+                .map(|(_, e)| e.to_string())
+                .unwrap_or_else(|| "bin".to_string());
+            (doc.file.id.clone(), ext)
+        }
+        (None, Some(largest)) => (largest.file.id.clone(), "jpg".to_string()),
+        (None, None) => return None,
     };
 
     let file = bot.get_file(file_id).await.ok()?;

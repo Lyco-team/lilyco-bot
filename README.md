@@ -15,6 +15,9 @@
 | `qq` | QQ / 群聊 | [`onebot_v11`](https://crates.io/crates/onebot_v11) (`0.1`) | MIT/Apache-2.0 | 适配 NapCat / LLOneBot OneBot v11 协议 |
 | `wx` | 微信 | [`weixin-agent`](https://crates.io/crates/weixin-agent) (`0.3`) | MIT | 纯协议层 WeChat iLink Bot SDK |
 
+> **当前实现状态**：只有 Telegram 完整可跑。QQ / 微信目前仅是把文本消息桥接到 `BotDispatcher` 的协议转换层（无监听端、无回复发送）；Discord 尚未接入。
+> 各平台"做完"的标准见 [docs/PLATFORM_SPEC.md](docs/PLATFORM_SPEC.md)。
+
 ## 快速开始（Telegram Bot · TOML 配置驱动）
 
 ```bash
