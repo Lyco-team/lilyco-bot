@@ -44,6 +44,22 @@ pub struct BotConfig {
     pub default_locale: String,
     /// Telegram Bot settings (`[telegram]` section).
     pub telegram: Option<TgBotConfig>,
+    /// QQ / OneBot v11 settings (`[qq]` section).
+    pub qq: Option<QqBotConfig>,
+}
+
+/// `[qq]` section in `lilyco-bot.toml` (OneBot v11 reverse WebSocket, <= 4 fields).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QqBotConfig {
+    /// Address this bot listens on for the OneBot implementation (NapCat / LLOneBot),
+    /// e.g. `"127.0.0.1:6700"`.
+    pub listen_addr: String,
+    /// Shared secret; the client must send `Authorization: Bearer <token>`.
+    pub access_token: Option<String>,
+    /// Optional allow-list of QQ numbers. Empty allows all users.
+    #[serde(default)]
+    pub allowed_users: Vec<i64>,
 }
 
 /// `[telegram]` section in `lilyco-bot.toml` (<= 4 fields).

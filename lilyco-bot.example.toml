@@ -11,3 +11,10 @@ token = "REPLACE_WITH_YOUR_BOT_TOKEN"
 allowed_users = []
 # Minimum interval between progress editMessageText updates (>= 250 ms).
 progress_throttle_ms = 1500
+
+# QQ / OneBot v11 (reverse WebSocket). Enable with `cargo run --features qq`.
+# NapCat / LLOneBot connects to this address; configure it as a reverse-WS client.
+# [qq]
+# listen_addr = "127.0.0.1:6700"
+# access_token = "REPLACE_WITH_YOUR_ONEBOT_TOKEN"
+# allowed_users = []
