@@ -204,6 +204,37 @@ pub fn was_mentioned(ev: &Event, self_id: i64) -> bool {
     })
 }
 
+/// Synthesize a voice clip for `text` through the desk-server TTS endpoint.
+///
+/// Only runs when `QQ_VOICE_REPLY` is set (truthy); returns the audio file path.
+async fn synthesize_voice(text: &str) -> Option<String> {
+    if !std::env::var("QQ_VOICE_REPLY").is_ok_and(|v| !v.is_empty() && v != "0" && v != "false") {
+        return None;
+    }
+    let base = std::env::var("DESK_SERVER_URL").unwrap_or_else(|_| "http://127.0.0.1:4895".into());
+    let body = serde_json::json!({ "text": text, "backend": "auto" }).to_string();
+    let path = std::env::temp_dir().join(format!(
+        "qq-voice-{}-{}.wav",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or_default()
+    ));
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "--max-time", "60", "-X", "POST"])
+        .arg(format!("{base}/api/tts/speak"))
+        .args(["-H", "Content-Type: application/json", "-d", &body, "-o"])
+        .arg(&path)
+        .output()
+        .ok()?;
+    if !out.status.success() || !path.is_file() {
+        tracing::warn!("TTS request failed");
+        return None;
+    }
+    Some(path.display().to_string())
+}
+
 /// Build the OneBot API payload for an [`OutgoingReply`] addressed to `target`.
 ///
 /// QQ has no editable progress message, so long replies are sent as-is and the
@@ -355,7 +386,7 @@ pub async fn run_qq_bot(dispatcher: BotDispatcher, cfg: QqBotConfig) -> Result<(
                 tokio::time::sleep(wait.max(Duration::from_millis(100))).await;
             }
             let payload = reply_payload(&target, &reply);
-            match conn.call_api(payload).await {
+            match conn.clone().call_api(payload).await {
                 // NapCat answers `send_msg` with `data: null` when the QQ kernel
                 // send times out, and `onebot_v11` then fails to parse the empty
                 // response. The message may still be delivered, so this is a
@@ -365,6 +396,19 @@ pub async fn run_qq_bot(dispatcher: BotDispatcher, cfg: QqBotConfig) -> Result<(
                 }
                 Err(e) => tracing::warn!("failed to send QQ reply: {e}"),
                 Ok(_) => {}
+            }
+            // Optional voice reply: synthesize the answer and send it as a
+            // record segment. Failures stay silent (the text already went out).
+            if let Some(audio) = synthesize_voice(&reply.text).await {
+                let voice = OutgoingReply {
+                    text: String::new(),
+                    is_error: false,
+                    output_file: Some(audio),
+                };
+                match conn.clone().call_api(reply_payload(&target, &voice)).await {
+                    Err(e) => tracing::warn!("failed to send QQ voice reply: {e}"),
+                    Ok(_) => {}
+                }
             }
         });
     }
