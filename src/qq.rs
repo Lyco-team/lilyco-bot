@@ -116,6 +116,26 @@ pub fn segments_to_text(segments: &[MessageSegment], self_id: i64) -> String {
                 out.push_str(&data.qq);
                 out.push(' ');
             }
+            // Media arrives as placeholders so the handler knows what was sent;
+            // the file itself is reachable through the segment's `file` field.
+            MessageSegment::Image { data } => {
+                out.push_str(&format!("[图片 {}]", data.file));
+            }
+            MessageSegment::Record { data } => {
+                out.push_str(&format!("[语音 {}]", data.file));
+            }
+            MessageSegment::Face { data } => {
+                out.push_str(&format!("[表情 {}]", data.id));
+            }
+            MessageSegment::MFace { data } => {
+                out.push_str(&format!("[表情 {}]", data.summary));
+            }
+            MessageSegment::Video { data } => {
+                out.push_str(&format!("[视频 {}]", data.file));
+            }
+            MessageSegment::File { data } => {
+                out.push_str(&format!("[文件 {}]", data.file));
+            }
             _ => {}
         }
     }
@@ -159,16 +179,17 @@ pub fn reply_payload(target: &ReplyTarget, reply: &OutgoingReply) -> ApiPayload 
     })
 }
 
-/// Turn a reply into OneBot segments: text first, then the image in
-/// `output_file` when it points at an image (a path or URL NapCat can fetch).
+/// Turn a reply into OneBot segments: text first, then attached media.
+///
+/// `output_file` is classified by extension: images are sent as `image`,
+/// audio as `record`, and anything else is sent as a QQ `file`.
 fn reply_message(text: &str, output_file: Option<&str>) -> Vec<MessageSegment> {
+    const IMAGES: [&str; 6] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"];
+    const AUDIO: [&str; 6] = [".mp3", ".wav", ".silk", ".amr", ".ogg", ".flac"];
     let mut segments = vec![MessageSegment::text(text)];
     if let Some(file) = output_file {
         let lower = file.to_ascii_lowercase();
-        let is_image = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]
-            .iter()
-            .any(|ext| lower.ends_with(ext));
-        if is_image {
+        if IMAGES.iter().any(|ext| lower.ends_with(ext)) {
             segments.push(MessageSegment::image(
                 file,
                 None::<String>,
@@ -177,6 +198,17 @@ fn reply_message(text: &str, output_file: Option<&str>) -> Vec<MessageSegment> {
                 None,
                 None,
             ));
+        } else if AUDIO.iter().any(|ext| lower.ends_with(ext)) {
+            segments.push(MessageSegment::record(
+                file,
+                None,
+                None::<String>,
+                None,
+                None,
+                None,
+            ));
+        } else {
+            segments.push(MessageSegment::file(file, None::<String>));
         }
     }
     segments
@@ -325,11 +357,24 @@ mod tests {
         assert_eq!(segs.len(), 2);
         assert!(matches!(segs[1], MessageSegment::Image { .. }));
 
+        let segs = reply_message("hi", Some("/tmp/voice.ogg"));
+        assert!(matches!(segs[1], MessageSegment::Record { .. }));
+
         let segs = reply_message("hi", Some("/tmp/report.pdf"));
-        assert_eq!(segs.len(), 1);
+        assert!(matches!(segs[1], MessageSegment::File { .. }));
 
         let segs = reply_message("hi", None);
         assert_eq!(segs.len(), 1);
+    }
+
+    #[test]
+    fn segments_to_text_marks_media_placeholders() {
+        let segs = vec![
+            MessageSegment::image("a.png", None::<String>, None::<String>, None, None, None),
+            MessageSegment::face("14"),
+            text(" hello"),
+        ];
+        assert_eq!(segments_to_text(&segs, 1), "[图片 a.png][表情 14] hello");
     }
 
     #[test]
