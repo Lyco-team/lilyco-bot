@@ -86,6 +86,9 @@ pub fn map_event(ev: &Event, self_id: i64, default_locale: &str) -> Option<(Inco
         Message::PrivateMessage(p) => (&p.message, p.user_id, ReplyTarget::Private(p.user_id)),
     };
     let text = segments_to_text(segments, self_id);
+    // Media can't be read as text: fetch the first image/record to a local file
+    // so the handler can open it (image reading, transcription, …).
+    let attachment_path = fetch_first_media(segments);
     Some((
         IncomingMessage {
             platform: "qq-onebot11",
@@ -95,10 +98,40 @@ pub fn map_event(ev: &Event, self_id: i64, default_locale: &str) -> Option<(Inco
             user_id: user_id.to_string(),
             language_code: Some(default_locale.to_string()),
             text,
-            attachment_path: None,
+            attachment_path,
         },
         target,
     ))
+}
+
+/// Download the first image or record segment into the temp dir. Returns the
+/// local path on success; failures are logged and treated as no attachment.
+fn fetch_first_media(segments: &[MessageSegment]) -> Option<String> {
+    let (url, ext) = segments.iter().find_map(|seg| match seg {
+        MessageSegment::Image { data } => data.url.as_deref().map(|u| (u, "png")),
+        MessageSegment::Record { data } => data.url.as_deref().map(|u| (u, "silk")),
+        _ => None,
+    })?;
+    let path = std::env::temp_dir().join(format!(
+        "qq-media-{}-{}.{ext}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or_default()
+    ));
+    let status = std::process::Command::new("curl")
+        .args(["-sSL", "--max-time", "30", "-o"])
+        .arg(&path)
+        .arg(url)
+        .status();
+    match status {
+        Ok(s) if s.success() => Some(path.display().to_string()),
+        other => {
+            tracing::warn!("failed to download QQ media {url}: {other:?}");
+            None
+        }
+    }
 }
 
 /// Flatten OneBot message segments into plain text (`@bot` mention removed).

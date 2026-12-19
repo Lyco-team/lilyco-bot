@@ -42,8 +42,9 @@ pub enum BotError {
     Execution(String),
 }
 
-/// Handler for free-form text that is not a `/command`.
-pub type TextHandler = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+/// Handler for free-form text that is not a `/command`. Receives the text and
+/// an optional local path to media sent with the message.
+pub type TextHandler = Arc<dyn Fn(&str, Option<&str>) -> Result<String, String> + Send + Sync>;
 
 /// Shared command dispatcher that bridges any IM platform to `lilyco_core::Registry`.
 #[derive(Clone)]
@@ -159,7 +160,8 @@ impl BotDispatcher {
                 };
             }
             let text = trimmed.to_string();
-            let result = tokio::task::spawn_blocking(move || handler(&text))
+            let attachment = msg.attachment_path.clone();
+            let result = tokio::task::spawn_blocking(move || handler(&text, attachment.as_deref()))
                 .await
                 .map_err(|e| format!("worker panicked: {e}"))
                 .and_then(|r| r);

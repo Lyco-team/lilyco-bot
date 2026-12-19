@@ -204,9 +204,16 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let dispatcher = BotDispatcher::new(&cfg.app_name, reg).with_text_handler(Arc::new(|text| {
-        run_zerostack(text).map_err(|e| e.to_string())
-    }));
+    let dispatcher =
+        BotDispatcher::new(&cfg.app_name, reg).with_text_handler(Arc::new(|text, attachment| {
+            // zerostack has no vision here, so media is described by its path
+            // and the file is kept for the caller to open.
+            let prompt = match attachment {
+                Some(path) => format!("{text}\n\n[附件已保存到 {path}]").trim().to_string(),
+                None => text.to_string(),
+            };
+            run_zerostack(&prompt).map_err(|e| e.to_string())
+        }));
     if let Err(err) = lilyco_bot::qq::run_qq_bot(dispatcher, qq_cfg).await {
         eprintln!("QQ bot exited with error: {err}");
         return ExitCode::FAILURE;
