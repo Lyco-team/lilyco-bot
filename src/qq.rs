@@ -154,9 +154,32 @@ pub fn reply_payload(target: &ReplyTarget, reply: &OutgoingReply) -> ApiPayload 
         },
         user_id,
         group_id,
-        message: vec![MessageSegment::text(&reply.text)],
+        message: reply_message(&reply.text, reply.output_file.as_deref()),
         auto_escape: true,
     })
+}
+
+/// Turn a reply into OneBot segments: text first, then the image in
+/// `output_file` when it points at an image (a path or URL NapCat can fetch).
+fn reply_message(text: &str, output_file: Option<&str>) -> Vec<MessageSegment> {
+    let mut segments = vec![MessageSegment::text(text)];
+    if let Some(file) = output_file {
+        let lower = file.to_ascii_lowercase();
+        let is_image = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]
+            .iter()
+            .any(|ext| lower.ends_with(ext));
+        if is_image {
+            segments.push(MessageSegment::image(
+                file,
+                None::<String>,
+                None::<String>,
+                None,
+                None,
+                None,
+            ));
+        }
+    }
+    segments
 }
 
 /// Handle a raw OneBot v11 text message via the shared [`BotDispatcher`] (no live connection).
@@ -294,6 +317,19 @@ mod tests {
         assert_eq!(limiter.try_acquire(), None);
         let wait = limiter.try_acquire().expect("third send must wait");
         assert!(wait > Duration::from_secs(590));
+    }
+
+    #[test]
+    fn reply_message_appends_image_only_for_image_files() {
+        let segs = reply_message("hi", Some("/tmp/shot.PNG"));
+        assert_eq!(segs.len(), 2);
+        assert!(matches!(segs[1], MessageSegment::Image { .. }));
+
+        let segs = reply_message("hi", Some("/tmp/report.pdf"));
+        assert_eq!(segs.len(), 1);
+
+        let segs = reply_message("hi", None);
+        assert_eq!(segs.len(), 1);
     }
 
     #[test]
