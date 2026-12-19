@@ -48,7 +48,8 @@ fn upload_to_kuake(answer: &str) -> Option<String> {
     if answer.chars().count() < LONG {
         return None;
     }
-    let bin = std::env::var("KUAKE_BIN").unwrap_or_else(|_| "kuake".into());
+    // kuake-studio's CLI: `upload --file <abs> --dest <full remote path>`.
+    let bin = std::env::var("KUAKE_BIN").unwrap_or_else(|_| "kuake-studio".into());
     let remote_dir = std::env::var("KUAKE_DIR").unwrap_or_else(|_| "/qq".into());
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -57,26 +58,29 @@ fn upload_to_kuake(answer: &str) -> Option<String> {
     let path = std::env::temp_dir().join(format!("qq-answer-{stamp}.md"));
     std::fs::write(&path, answer).ok()?;
     let local = path.display().to_string();
+    let remote = format!("{remote_dir}/{}", path.file_name()?.to_string_lossy());
     let upload = std::process::Command::new(&bin)
-        .args(["upload", &local, &remote_dir])
+        .args(["upload", "--file", &local, "--dest", &remote])
         .output()
         .ok()?;
     let _ = std::fs::remove_file(&path);
     if !upload.status.success() {
         return None;
     }
-    let remote = format!("{remote_dir}/{}", path.file_name()?.to_string_lossy());
     let share = std::process::Command::new(&bin)
-        .args(["share", &remote, "7", ""])
+        .args(["share", "--path", &remote, "--days", "7", "--json"])
         .output()
         .ok()?;
-    let text = String::from_utf8_lossy(&share.stdout);
     if !share.status.success() {
         return None;
     }
-    text.lines()
-        .find(|l| l.contains("http"))
-        .map(|l| format!("{}\n\n（完整回答已上传夸克网盘，7 天有效）", l.trim()))
+    let json: serde_json::Value = serde_json::from_slice(&share.stdout).ok()?;
+    let url = json
+        .get("data")
+        .and_then(|d| d.get("share_url"))
+        .or_else(|| json.get("share_url"))
+        .and_then(|v| v.as_str())?;
+    Some(format!("{url}\n\n（完整回答已上传夸克网盘，7 天有效）"))
 }
 
 /// Capture monitor `index` from the local lilyco-desk server and save it as a
