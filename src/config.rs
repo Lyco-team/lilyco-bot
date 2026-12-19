@@ -76,6 +76,20 @@ pub struct QqBotConfig {
     /// Optional allow-list of QQ numbers. Empty allows all users.
     #[serde(default)]
     pub allowed_users: Vec<i64>,
+    /// Maximum outgoing messages per rolling window (QQ risk-control limit, default 6).
+    #[serde(default = "default_rate_limit")]
+    pub rate_limit: u32,
+    /// Rolling window length in seconds for `rate_limit` (default 600 = 10 min).
+    #[serde(default = "default_rate_window_secs")]
+    pub rate_window_secs: u64,
+}
+
+fn default_rate_limit() -> u32 {
+    6
+}
+
+fn default_rate_window_secs() -> u64 {
+    600
 }
 
 /// `[telegram]` section in `lilyco-bot.toml` (<= 4 fields).
@@ -154,6 +168,13 @@ impl BotConfig {
                 return Err(ConfigError::Validation(
                     "[telegram].progress_throttle_ms must be >= 250 ms to avoid Telegram 429"
                         .into(),
+                ));
+            }
+        }
+        if let Some(qq) = &self.qq {
+            if qq.rate_limit == 0 || qq.rate_window_secs == 0 {
+                return Err(ConfigError::Validation(
+                    "[qq].rate_limit and rate_window_secs must be > 0".into(),
                 ));
             }
         }

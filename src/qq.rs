@@ -8,7 +8,9 @@
 //! ([`reply_payload`]) are pure functions so they can be unit-tested without a
 //! live QQ connection.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use onebot_v11::api::payload::{ApiPayload, SendMsg};
 use onebot_v11::connect::ws_reverse::{ReverseWsConfig, ReverseWsConnect};
@@ -18,6 +20,47 @@ use onebot_v11::Event;
 
 use crate::config::QqBotConfig;
 use crate::dispatcher::{BotDispatcher, IncomingMessage, OutgoingReply};
+
+/// Sliding-window limiter for outgoing messages.
+///
+/// QQ risk-control flags accounts that burst messages, so sends are capped to
+/// `limit` per `window`. `try_acquire` returns how long to wait before the next
+/// send is allowed (`None` when a slot is free right now).
+#[derive(Debug, Clone)]
+pub struct RateLimiter {
+    limit: usize,
+    window: Duration,
+    sent: Arc<Mutex<VecDeque<Instant>>>,
+}
+
+impl RateLimiter {
+    pub fn new(limit: u32, window: Duration) -> Self {
+        Self {
+            limit: limit as usize,
+            window,
+            sent: Arc::new(Mutex::new(VecDeque::new())),
+        }
+    }
+
+    /// Reserve a slot if one is free, otherwise return the wait needed.
+    pub fn try_acquire(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let mut sent = self.sent.lock().unwrap_or_else(|e| e.into_inner());
+        while sent
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= self.window)
+        {
+            sent.pop_front();
+        }
+        if sent.len() < self.limit {
+            sent.push_back(now);
+            None
+        } else {
+            let oldest = *sent.front().expect("non-empty when at limit");
+            Some(self.window.saturating_sub(now.duration_since(oldest)))
+        }
+    }
+}
 
 /// Where a reply must be sent back to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +120,21 @@ pub fn segments_to_text(segments: &[MessageSegment], self_id: i64) -> String {
         }
     }
     out.trim().to_string()
+}
+
+/// Whether a message event mentions the bot (by `@` segment or `[CQ:at,qq=…]`).
+pub fn was_mentioned(ev: &Event, self_id: i64) -> bool {
+    let Event::Message(msg) = ev else {
+        return false;
+    };
+    let segments = match msg {
+        Message::GroupMessage(g) => &g.message,
+        Message::PrivateMessage(p) => &p.message,
+    };
+    segments.iter().any(|seg| match seg {
+        MessageSegment::At { data } => data.qq == self_id.to_string(),
+        _ => false,
+    })
 }
 
 /// Build the OneBot API payload for an [`OutgoingReply`] addressed to `target`.
@@ -153,6 +211,7 @@ pub async fn run_qq_bot(dispatcher: BotDispatcher, cfg: QqBotConfig) -> Result<(
     tracing::info!("OneBot client connected (self_id={self_id}), listening on {}", cfg.listen_addr);
 
     let allowed = Arc::new(cfg.allowed_users.clone());
+    let limiter = RateLimiter::new(cfg.rate_limit, Duration::from_secs(cfg.rate_window_secs));
     let dispatcher = Arc::new(dispatcher);
     let mut events = conn.subscribe().await;
     loop {
@@ -173,10 +232,25 @@ pub async fn run_qq_bot(dispatcher: BotDispatcher, cfg: QqBotConfig) -> Result<(
                 _ => continue,
             }
         }
+        // Group chats are only answered when the bot is mentioned, so it never
+        // replies to unrelated chatter. Private messages are always handled.
+        let mentioned = matches!(target, ReplyTarget::Private(_)) || was_mentioned(&ev, self_id);
+        if !mentioned {
+            continue;
+        }
         let dispatcher = Arc::clone(&dispatcher);
         let conn = Arc::clone(&conn);
+        let limiter = limiter.clone();
         tokio::spawn(async move {
             let reply = dispatcher.handle(incoming).await;
+            // Respect the outgoing rate limit before touching the QQ API.
+            while let Some(wait) = limiter.try_acquire() {
+                tracing::info!(
+                    "QQ rate limit reached, delaying reply by {:.0}s",
+                    wait.as_secs_f64()
+                );
+                tokio::time::sleep(wait.max(Duration::from_millis(100))).await;
+            }
             let payload = reply_payload(&target, &reply);
             match conn.call_api(payload).await {
                 // NapCat answers `send_msg` with `data: null` when the QQ kernel
@@ -210,6 +284,15 @@ mod tests {
             MessageSegment::at("20002"),
         ];
         assert_eq!(segments_to_text(&segs, 10001), "/help @20002");
+    }
+
+    #[test]
+    fn rate_limiter_allows_up_to_limit_then_waits() {
+        let limiter = RateLimiter::new(2, Duration::from_secs(600));
+        assert_eq!(limiter.try_acquire(), None);
+        assert_eq!(limiter.try_acquire(), None);
+        let wait = limiter.try_acquire().expect("third send must wait");
+        assert!(wait > Duration::from_secs(590));
     }
 
     #[test]

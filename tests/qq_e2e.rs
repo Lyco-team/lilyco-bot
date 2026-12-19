@@ -51,6 +51,8 @@ async fn fake_onebot_client_gets_group_reply() {
         listen_addr: format!("127.0.0.1:{port}"),
         access_token: None,
         allowed_users: vec![],
+        rate_limit: 6,
+        rate_window_secs: 600,
     };
     let dispatcher = BotDispatcher::new("TestBot", echo_registry());
     let server = tokio::spawn(run_qq_bot(dispatcher, cfg));
@@ -73,8 +75,8 @@ async fn fake_onebot_client_gets_group_reply() {
         "group_id": 987654,
         "user_id": 10002,
         "anonymous": null,
-        "message": [{ "type": "text", "data": { "text": "/echo text=hello" } }],
-        "raw_message": "/echo text=hello",
+        "message": [{ "type": "at", "data": { "qq": "10001" } }, { "type": "text", "data": { "text": " /echo text=hello" } }],
+        "raw_message": "[CQ:at,qq=10001] /echo text=hello",
         "font": 0,
         "sender": { "user_id": 10002, "nickname": "tester", "sex": "unknown", "age": 0 }
     });
@@ -93,6 +95,50 @@ async fn fake_onebot_client_gets_group_reply() {
         .as_str()
         .unwrap()
         .contains("hello"));
+
+    server.abort();
+}
+
+#[tokio::test]
+async fn group_message_without_mention_is_ignored() {
+    let port = free_port().await;
+    let cfg = QqBotConfig {
+        listen_addr: format!("127.0.0.1:{port}"),
+        access_token: None,
+        allowed_users: vec![],
+        rate_limit: 6,
+        rate_window_secs: 600,
+    };
+    let dispatcher = BotDispatcher::new("TestBot", echo_registry());
+    let server = tokio::spawn(run_qq_bot(dispatcher, cfg));
+
+    let url = format!("ws://127.0.0.1:{port}/onebot/v11");
+    let (mut ws, _) = loop {
+        match tokio_tungstenite::connect_async(&url).await {
+            Ok(conn) => break conn,
+            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+        }
+    };
+
+    let event = serde_json::json!({
+        "time": 1_700_000_000,
+        "self_id": 10001,
+        "post_type": "message",
+        "message_type": "group",
+        "sub_type": "normal",
+        "message_id": 43,
+        "group_id": 987654,
+        "user_id": 10002,
+        "anonymous": null,
+        "message": [{ "type": "text", "data": { "text": "随便聊天 /echo text=hello" } }],
+        "raw_message": "随便聊天 /echo text=hello",
+        "font": 0,
+        "sender": { "user_id": 10002, "nickname": "tester", "sex": "unknown", "age": 0 }
+    });
+    ws.send(WsMessage::Text(event.to_string())).await.unwrap();
+
+    let frame = tokio::time::timeout(Duration::from_secs(2), ws.next()).await;
+    assert!(frame.is_err(), "bot must stay silent without an @mention");
 
     server.abort();
 }
