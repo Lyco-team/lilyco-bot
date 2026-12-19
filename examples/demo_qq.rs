@@ -34,7 +34,7 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let Some(qq_cfg) = cfg.qq.clone() else {
+    let Some(qq_cfg) = cfg.platforms.qq.clone() else {
         eprintln!("Config error: missing [qq] section in {config_path}");
         return ExitCode::FAILURE;
     };

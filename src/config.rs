@@ -42,12 +42,42 @@ pub struct BotConfig {
     /// Fallback locale when an IM platform does not report user language (`"zh-CN"` or `"en"`).
     #[serde(default = "default_locale")]
     pub default_locale: String,
+    /// Per-platform settings; unknown platforms are rejected.
+    #[serde(default, flatten)]
+    pub platforms: PlatformConfigs,
+}
+
+/// One optional section per supported IM platform.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PlatformConfigs {
     /// Telegram Bot settings (`[telegram]` section).
     pub telegram: Option<TgBotConfig>,
     /// QQ / OneBot v11 settings (`[qq]` section).
     pub qq: Option<QqBotConfig>,
     /// Discord settings (`[discord]` section).
     pub discord: Option<DiscordBotConfig>,
+    /// WeChat iLink Bot settings (`[weixin]` section).
+    pub weixin: Option<WxBotConfig>,
+}
+
+/// `[weixin]` section in `lilyco-bot.toml` (iLink bot, <= 4 fields).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WxBotConfig {
+    /// Bot token issued by the iLink platform.
+    pub token: String,
+    /// Optional iLink API base URL override.
+    pub base_url: Option<String>,
+    /// Optional allow-list of WeChat user IDs. Empty allows all users.
+    #[serde(default)]
+    pub allowed_users: Vec<String>,
+    /// File the long-poll sync cursor is persisted to (default `weixin-sync.buf`).
+    #[serde(default = "default_wx_sync_file")]
+    pub sync_file: String,
+}
+
+fn default_wx_sync_file() -> String {
+    "weixin-sync.buf".into()
 }
 
 /// `[discord]` section in `lilyco-bot.toml` (<= 4 fields).
@@ -149,7 +179,7 @@ impl BotConfig {
 
     /// Extract the `[telegram]` config or return a clear validation error.
     pub fn require_telegram(&self) -> Result<&TgBotConfig, ConfigError> {
-        self.telegram.as_ref().ok_or_else(|| {
+        self.platforms.telegram.as_ref().ok_or_else(|| {
             ConfigError::Validation("missing [telegram] section in lilyco-bot.toml".to_string())
         })
     }
@@ -158,7 +188,7 @@ impl BotConfig {
         if self.app_name.trim().is_empty() {
             return Err(ConfigError::Validation("app_name must not be empty".into()));
         }
-        if let Some(tg) = &self.telegram {
+        if let Some(tg) = &self.platforms.telegram {
             if tg.token.trim().is_empty() || tg.token.contains("REPLACE_WITH") {
                 return Err(ConfigError::Validation(
                     "[telegram].token is empty or still set to placeholder".into(),
@@ -171,10 +201,17 @@ impl BotConfig {
                 ));
             }
         }
-        if let Some(qq) = &self.qq {
+        if let Some(qq) = &self.platforms.qq {
             if qq.rate_limit == 0 || qq.rate_window_secs == 0 {
                 return Err(ConfigError::Validation(
                     "[qq].rate_limit and rate_window_secs must be > 0".into(),
+                ));
+            }
+        }
+        if let Some(wx) = &self.platforms.weixin {
+            if wx.token.trim().is_empty() || wx.token.contains("REPLACE_WITH") {
+                return Err(ConfigError::Validation(
+                    "[weixin].token is empty or still set to placeholder".into(),
                 ));
             }
         }

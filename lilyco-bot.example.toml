@@ -25,3 +25,9 @@ progress_throttle_ms = 1500
 # token = "REPLACE_WITH_YOUR_DISCORD_BOT_TOKEN"
 # allowed_guilds = []
 # allowed_users = []
+
+# WeChat iLink Bot (enable with `cargo run --features wx --example demo_wx`).
+# [weixin]
+# token = "REPLACE_WITH_YOUR_ILINK_BOT_TOKEN"
+# allowed_users = []
+# sync_file = "weixin-sync.buf"

@@ -213,7 +213,10 @@ async fn synthesize_voice(text: &str) -> Option<String> {
     }
     let base = std::env::var("DESK_SERVER_URL").unwrap_or_else(|_| "http://127.0.0.1:4895".into());
     let body = serde_json::json!({ "text": text, "backend": "auto" }).to_string();
-    let path = std::env::temp_dir().join(format!(
+    // NapCat resolves `file` as a URL or a path inside its container, so write
+    // the clip under QQ_MEDIA_DIR (a host dir mounted into the container).
+    let dir = std::env::var("QQ_MEDIA_DIR").unwrap_or_else(|_| std::env::temp_dir().display().to_string());
+    let path = std::path::Path::new(&dir).join(format!(
         "qq-voice-{}-{}.wav",
         std::process::id(),
         std::time::SystemTime::now()

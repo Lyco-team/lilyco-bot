@@ -30,13 +30,13 @@ jobs:
         run: cargo test --all-targets
       - name: Build
         run: |
-          cargo build --locked --release --example demo_tg
+          cargo build --locked --release --features wx --example demo_wx
           cargo build --locked --release --features qq --example demo_qq
           cargo build --locked --release --all-features --lib
       - name: Package
         run: |
           mkdir -p dist
-          cp "target/release/examples/demo_tg" "dist/demo_tg-${{ matrix.target }}"
+          cp "target/release/examples/demo_wx" "dist/demo_wx-${{ matrix.target }}"
           cp "target/release/examples/demo_qq" "dist/demo_qq-${{ matrix.target }}"
           cp lilyco-bot.example.toml dist/
       - uses: actions/upload-artifact@v4
