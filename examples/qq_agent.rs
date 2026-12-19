@@ -40,6 +40,51 @@ fn run_zerostack(prompt: &str) -> Result<String, AppError> {
     }
 }
 
+/// Capture monitor `index` from the local lilyco-desk server and save it as a
+/// PNG under the temp dir. Returns the file path.
+fn capture_screenshot(index: u32) -> Result<String, AppError> {
+    let base = std::env::var("DESK_SERVER_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:4895".into());
+    let body = serde_json::json!({ "monitor_index": index }).to_string();
+    let resp = std::process::Command::new("curl")
+        .args(["-sS", "--max-time", "30", "-X", "POST"])
+        .arg(format!("{base}/api/tools/screenshot/capture"))
+        .args(["-H", "Content-Type: application/json", "-d", &body])
+        .output()
+        .map_err(|e| AppError::Runtime(format!("spawn curl: {e}")))?;
+    let text = String::from_utf8_lossy(&resp.stdout);
+    let json: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| AppError::Runtime(format!("desk-server response: {e}: {text:.200}")))?;
+    let data_url = json
+        .get("data_url")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::Runtime(format!("desk-server error: {json}")))?;
+    let b64 = data_url
+        .split_once("base64,")
+        .map(|(_, b)| b)
+        .ok_or_else(|| AppError::Runtime("unsupported data_url format".into()))?;
+    let path = std::env::temp_dir().join(format!("qq-shot-{}.png", std::process::id()));
+    let decoded = std::process::Command::new("base64")
+        .arg("-d")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::fs::File::create(&path).map_err(|e| AppError::Runtime(e.to_string()))?)
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .expect("piped stdin")
+                .write_all(b64.as_bytes())?;
+            child.wait()
+        })
+        .map_err(|e| AppError::Runtime(format!("decode screenshot: {e}")))?;
+    if !decoded.success() {
+        return Err(AppError::Runtime("base64 decode failed".into()));
+    }
+    Ok(path.display().to_string())
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt::init();
@@ -85,6 +130,33 @@ async fn main() -> ExitCode {
     }));
     cmd.ui_messages = Some("[zh-CN]\nabout = \"交给 zerostack agent 处理\"\n");
     if let Err(err) = reg.register(cmd) {
+        eprintln!("Failed to register command: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    let shot_schema = CommandSchema {
+        name: "shot".into(),
+        about: "Capture a screen from lilyco-desk".into(),
+        args: vec![ArgSchema {
+            name: "monitor".into(),
+            kind: ArgKind::Text,
+            required: false,
+            about: "Monitor index (default 0)".into(),
+            default: None,
+        }],
+        subcommands: vec![],
+        safety: SafetyTier::default(),
+    };
+    let shot = RegisteredCommand::new("shot", shot_schema).with_handler(Arc::new(|_ctx, args| {
+        let index = args
+            .get("monitor")
+            .and_then(|v| v.as_str())
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0);
+        let path = capture_screenshot(index)?;
+        Ok(serde_json::json!({ "output": "截图已生成", "output_file": path }))
+    }));
+    if let Err(err) = reg.register(shot) {
         eprintln!("Failed to register command: {err}");
         return ExitCode::FAILURE;
     }
