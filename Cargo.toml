@@ -48,3 +48,7 @@ futures-util = "0.3"
 [[example]]
 name = "demo_wx"
 required-features = ["wx"]
+
+[[example]]
+name = "qq_agent"
+required-features = ["qq"]
