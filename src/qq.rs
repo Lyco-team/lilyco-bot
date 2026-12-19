@@ -107,11 +107,25 @@ pub fn map_event(ev: &Event, self_id: i64, default_locale: &str) -> Option<(Inco
 /// Download the first image or record segment into the temp dir. Returns the
 /// local path on success; failures are logged and treated as no attachment.
 fn fetch_first_media(segments: &[MessageSegment]) -> Option<String> {
-    let (url, ext) = segments.iter().find_map(|seg| match seg {
+    let (url, fallback_ext) = segments.iter().find_map(|seg| match seg {
         MessageSegment::Image { data } => data.url.as_deref().map(|u| (u, "png")),
         MessageSegment::Record { data } => data.url.as_deref().map(|u| (u, "silk")),
         _ => None,
     })?;
+    // NapCat URLs carry no meaningful suffix, so sniff the real format from
+    // the URL path, falling back to the segment kind.
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let ext = match path.rsplit('.').next() {
+        Some(e)
+            if matches!(
+                e.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "silk" | "amr" | "wav" | "mp3" | "ogg"
+            ) =>
+        {
+            e.to_ascii_lowercase()
+        }
+        _ => fallback_ext.to_string(),
+    };
     let path = std::env::temp_dir().join(format!(
         "qq-media-{}-{}.{ext}",
         std::process::id(),

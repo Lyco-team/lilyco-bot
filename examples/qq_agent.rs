@@ -17,6 +17,75 @@ use lilyco_core::registry::{RegisteredCommand, Registry};
 use lilyco_core::safety::SafetyTier;
 use lilyco_core::schema::{ArgKind, ArgSchema, CommandSchema};
 
+fn is_image(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+fn is_audio(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".silk", ".amr", ".wav", ".mp3", ".ogg", ".flac"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+/// Extract text from an image with tesseract (eng+chi_sim when installed).
+/// Returns `None` when tesseract is missing or recognizes nothing.
+fn ocr_image(path: &str) -> Option<String> {
+    let langs = std::env::var("OCR_LANGS").unwrap_or_else(|_| "eng+chi_sim".into());
+    let out = std::process::Command::new("tesseract")
+        .args([path, "stdout", "-l", &langs])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Transcribe an audio file through the desk-server ASR endpoint by sending
+/// the file as base64 WAV (`/api/asr/transcribe`).
+fn transcribe_audio(path: &str) -> Option<String> {
+    let base = std::env::var("DESK_SERVER_URL").unwrap_or_else(|_| "http://127.0.0.1:4895".into());
+    let wav = to_wav(path)?;
+    let b64 = std::process::Command::new("base64")
+        .args(["-w", "0", &wav])
+        .output()
+        .ok()?;
+    let b64 = String::from_utf8_lossy(&b64.stdout).to_string();
+    let body = serde_json::json!({ "wav_base64": b64, "language": "auto" }).to_string();
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "--max-time", "60", "-X", "POST"])
+        .arg(format!("{base}/api/asr/transcribe"))
+        .args(["-H", "Content-Type: application/json", "-d", &body])
+        .output()
+        .ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    json.get("text")?.as_str().map(str::to_string)
+}
+
+/// QQ voice is SILK/AMR; the ASR endpoint wants 16-bit PCM WAV.
+fn to_wav(path: &str) -> Option<String> {
+    if path.to_ascii_lowercase().ends_with(".wav") {
+        return Some(path.to_string());
+    }
+    let dest = format!("{path}.wav");
+    let ok = std::process::Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-i", path, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"])
+        .arg(&dest)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if ok {
+        return Some(dest);
+    }
+    tracing::warn!("ffmpeg failed to convert {path}");
+    None
+}
+
 /// Run one prompt through the local zerostack binary and return its stdout.
 fn run_zerostack(prompt: &str) -> Result<String, AppError> {
     let bin = std::env::var("ZEROSTACK_BIN").unwrap_or_else(|_| "zerostack".into());
@@ -206,13 +275,25 @@ async fn main() -> ExitCode {
 
     let dispatcher =
         BotDispatcher::new(&cfg.app_name, reg).with_text_handler(Arc::new(|text, attachment| {
-            // zerostack has no vision here, so media is described by its path
-            // and the file is kept for the caller to open.
-            let prompt = match attachment {
-                Some(path) => format!("{text}\n\n[附件已保存到 {path}]").trim().to_string(),
-                None => text.to_string(),
-            };
-            run_zerostack(&prompt).map_err(|e| e.to_string())
+            // Media is handled locally on the board: images go through OCR,
+            // voice through the desk-server ASR bridge.
+            let mut prompt = text.to_string();
+            if let Some(path) = attachment {
+                if is_image(path) {
+                    match ocr_image(path) {
+                        Some(ocr) => prompt.push_str(&format!("\n\n[图片 OCR 结果]\n{ocr}")),
+                        None => prompt.push_str(&format!("\n\n[附件已保存到 {path}]")),
+                    }
+                } else if is_audio(path) {
+                    match transcribe_audio(path) {
+                        Some(asr) => prompt.push_str(&format!("\n\n[语音转写]\n{asr}")),
+                        None => prompt.push_str(&format!("\n\n[附件已保存到 {path}]")),
+                    }
+                } else {
+                    prompt.push_str(&format!("\n\n[附件已保存到 {path}]"));
+                }
+            }
+            run_zerostack(prompt.trim()).map_err(|e| e.to_string())
         }));
     if let Err(err) = lilyco_bot::qq::run_qq_bot(dispatcher, qq_cfg).await {
         eprintln!("QQ bot exited with error: {err}");
