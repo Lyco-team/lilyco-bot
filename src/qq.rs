@@ -235,6 +235,7 @@ pub async fn run_qq_bot(dispatcher: BotDispatcher, cfg: QqBotConfig) -> Result<(
         // Group chats are only answered when the bot is mentioned, so it never
         // replies to unrelated chatter. Private messages are always handled.
         let mentioned = matches!(target, ReplyTarget::Private(_)) || was_mentioned(&ev, self_id);
+        tracing::debug!("QQ event: mentioned={mentioned}, target={target:?}");
         if !mentioned {
             continue;
         }

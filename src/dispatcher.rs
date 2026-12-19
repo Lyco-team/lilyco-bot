@@ -42,11 +42,15 @@ pub enum BotError {
     Execution(String),
 }
 
+/// Handler for free-form text that is not a `/command`.
+pub type TextHandler = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
 /// Shared command dispatcher that bridges any IM platform to `lilyco_core::Registry`.
 #[derive(Clone)]
 pub struct BotDispatcher {
     app_name: String,
     registry: Arc<Registry>,
+    text_handler: Option<TextHandler>,
 }
 
 impl BotDispatcher {
@@ -54,7 +58,14 @@ impl BotDispatcher {
         Self {
             app_name: app_name.into(),
             registry: Arc::new(registry),
+            text_handler: None,
         }
+    }
+
+    /// Route non-command text to `handler` instead of replying with the help menu.
+    pub fn with_text_handler(mut self, handler: TextHandler) -> Self {
+        self.text_handler = Some(handler);
+        self
     }
 
     pub fn app_name(&self) -> &str {
@@ -133,10 +144,36 @@ impl BotDispatcher {
 
         let trimmed = msg.text.trim();
         let Some((raw_cmd, rest)) = split_command(trimmed) else {
-            return OutgoingReply {
-                text: self.format_help(zh),
-                is_error: false,
-                output_file: None,
+            let Some(handler) = self.text_handler.clone() else {
+                return OutgoingReply {
+                    text: self.format_help(zh),
+                    is_error: false,
+                    output_file: None,
+                };
+            };
+            if trimmed.is_empty() {
+                return OutgoingReply {
+                    text: self.format_help(zh),
+                    is_error: false,
+                    output_file: None,
+                };
+            }
+            let text = trimmed.to_string();
+            let result = tokio::task::spawn_blocking(move || handler(&text))
+                .await
+                .map_err(|e| format!("worker panicked: {e}"))
+                .and_then(|r| r);
+            return match result {
+                Ok(answer) => OutgoingReply {
+                    text: answer,
+                    is_error: false,
+                    output_file: None,
+                },
+                Err(err) => OutgoingReply {
+                    text: format!("❌ {err}"),
+                    is_error: true,
+                    output_file: None,
+                },
             };
         };
 
